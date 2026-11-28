@@ -30,6 +30,7 @@ import {
 import type { LucideIcon } from 'lucide-react'
 import Admin from './Admin.tsx'
 import Onboarding from './Onboarding.tsx'
+import FoodDiary from './FoodDiary.tsx'
 import { accountFrom, apiRequest, clerkEnabled, loadClerk } from './clerk.ts'
 import type { ClerkInstance, ClerkUser } from './clerk.ts'
 import { isProfileComplete } from './profile.ts'
@@ -844,12 +845,7 @@ function Dashboard({
             </>
           )}
           {view === 'admin' && isAdmin && clerk && <Admin clerk={clerk} />}
-          {view === 'diary' && (
-            <div className="detail-grid">
-              <MealList full />
-              <MacroBreakdown />
-            </div>
-          )}
+          {view === 'diary' && clerk && <FoodDiary clerk={clerk} date={isoDate}/>}
           {view === 'goals' && (
             <div className="detail-grid">
               <section className="panel goals-panel">
