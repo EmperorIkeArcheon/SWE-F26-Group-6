@@ -30,6 +30,7 @@ import {
 import type { LucideIcon } from 'lucide-react'
 import Admin from './Admin.tsx'
 import Onboarding from './Onboarding.tsx'
+import FoodDiary from './FoodDiary.tsx'
 import { accountFrom, apiRequest, clerkEnabled, loadClerk } from './clerk.ts'
 import type { ClerkInstance, ClerkUser } from './clerk.ts'
 import { isProfileComplete } from './profile.ts'
@@ -327,6 +328,36 @@ function Login({ onSignIn }: { onSignIn: () => void }) {
   )
 }
 
+function isoDay(day: Date) {
+  return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
+}
+
+interface DayTotals {
+  logged_on: string
+  calories: number
+  protein: number
+  carbs: number
+  fat: number
+}
+
+interface LogEntry {
+  id: number
+  name: string
+  grams: number
+  meal: string
+  calories: number
+  protein: number
+  carbs: number
+  fat: number
+}
+
+interface Nutrients {
+  calories: number
+  protein: number
+  carbs: number
+  fat: number
+}
+
 const meals = [
   {
     name: 'Greek yogurt & berries',
@@ -393,12 +424,20 @@ function ProgressRing({
   )
 }
 
-function WeeklyChart() {
-  const values = [1820, 2040, 1760, 2180, 1960, 2080, 1640]
-  const points = values.map((value, index) => [
-    54 + index * 89,
-    180 - ((value - 1000) / 1500) * 152,
-  ])
+function WeeklyChart({
+  values,
+  labels,
+  goal,
+  sample,
+}: {
+  values: number[]
+  labels: string[]
+  goal: number
+  sample: boolean
+}) {
+  const top = Math.ceil(Math.max(goal, ...values) / 500) * 500
+  const y = (value: number) => 180 - (value / top) * 152
+  const points = values.map((value, index) => [54 + index * 89, y(value)])
   const line = points.reduce((path, [x, y], index) => {
     if (!index) return `M ${x} ${y}`
     const [previousX, previousY] = points[index - 1]
@@ -412,7 +451,7 @@ function WeeklyChart() {
           <span className="eyebrow">THE BIGGER PICTURE</span>
           <h3 id="chart-title">Your weekly rhythm</h3>
         </div>
-        <span className="soft-label">Sample week</span>
+        {sample && <span className="soft-label">Sample week</span>}
       </div>
       <div className="chart-legend">
         <span>
@@ -426,7 +465,7 @@ function WeeklyChart() {
         className="chart"
         viewBox="0 0 625 217"
         role="img"
-        aria-label="Sample week: calorie intake ranges from 1,640 to 2,180 calories per day, against a daily goal of 2,200 calories."
+        aria-label={`Calories eaten over the last 7 days: ${values.map(Math.round).join(', ')}, against a daily goal of ${goal}.`}
       >
         <defs>
           <linearGradient id="chart-fill" x1="0" y1="0" x2="0" y2="1">
@@ -434,18 +473,15 @@ function WeeklyChart() {
             <stop offset="100%" stopColor="#24bed0" stopOpacity="0" />
           </linearGradient>
         </defs>
-        {[1000, 1500, 2000, 2500].map((value) => {
-          const y = 180 - ((value - 1000) / 1500) * 152
-          return (
-            <g key={value}>
-              <text x="0" y={y + 4} className="chart-axis">
-                {(value / 1000).toFixed(1)}k
-              </text>
-              <line x1="48" x2="600" y1={y} y2={y} className="chart-grid" />
-            </g>
-          )
-        })}
-        <line x1="48" x2="600" y1="58.4" y2="58.4" className="chart-goal" />
+        {Array.from({ length: top / 500 }, (_, i) => (i + 1) * 500).map((value) => (
+          <g key={value}>
+            <text x="0" y={y(value) + 4} className="chart-axis">
+              {(value / 1000).toFixed(1)}k
+            </text>
+            <line x1="48" x2="600" y1={y(value)} y2={y(value)} className="chart-grid" />
+          </g>
+        ))}
+        <line x1="48" x2="600" y1={y(goal)} y2={y(goal)} className="chart-goal" />
         <path d={`${line} L 588 185 L 54 185 Z`} fill="url(#chart-fill)" />
         <path d={line} className="chart-line" />
         {points.map(([x, y], index) => (
@@ -457,7 +493,7 @@ function WeeklyChart() {
               className="chart-point"
             />
             <text x={x} y="210" textAnchor="middle" className="chart-axis">
-              {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][index]}
+              {labels[index]}
             </text>
           </g>
         ))}
@@ -466,7 +502,7 @@ function WeeklyChart() {
   )
 }
 
-function MacroBreakdown() {
+function MacroBreakdown({ eaten, target }: { eaten: Nutrients; target: Nutrients }) {
   return (
     <section className="panel macro-panel" aria-labelledby="macro-title">
       <div className="panel-heading">
@@ -478,9 +514,9 @@ function MacroBreakdown() {
       </div>
       <p className="panel-description">A snapshot of today’s nutrients.</p>
       {[
-        { label: 'Protein', value: 98, goal: 130, color: 'teal' },
-        { label: 'Carbs', value: 192, goal: 275, color: 'coral' },
-        { label: 'Fats', value: 53, goal: 73, color: 'gold' },
+        { label: 'Protein', value: eaten.protein, goal: target.protein, color: 'teal' },
+        { label: 'Carbs', value: eaten.carbs, goal: target.carbs, color: 'coral' },
+        { label: 'Fats', value: eaten.fat, goal: target.fat, color: 'gold' },
       ].map((macro) => (
         <div className="macro-row" key={macro.label}>
           <div>
@@ -501,7 +537,7 @@ function MacroBreakdown() {
           >
             <span
               className={macro.color}
-              style={{ width: `${(macro.value / macro.goal) * 100}%` }}
+              style={{ width: `${Math.min((macro.value / macro.goal) * 100, 100)}%` }}
             />
           </div>
         </div>
@@ -513,10 +549,24 @@ function MacroBreakdown() {
 function MealList({
   full = false,
   onViewDiary,
+  entries,
 }: {
   full?: boolean
   onViewDiary?: () => void
+  entries?: LogEntry[]
 }) {
+  
+  const rows = entries
+    ? entries.map((entry) => ({
+        name: entry.name,
+        category: entry.meal[0].toUpperCase() + entry.meal.slice(1),
+        time: `${entry.grams} g`,
+        calories: Math.round(entry.calories),
+        protein: Math.round(entry.protein),
+        carbs: Math.round(entry.carbs),
+        fat: Math.round(entry.fat),
+      }))
+    : meals
   return (
     <section
       className={`panel meal-panel ${full ? 'full-diary' : ''}`}
@@ -541,12 +591,12 @@ function MealList({
           future update.
         </p>
       )}
+      {rows.length === 0 && (
+        <p className="panel-description">Nothing logged yet today.</p>
+      )}
       <ul className="meal-list">
-        {meals.map((meal) => (
-          <li key={meal.name}>
-            <span className={`meal-icon ${meal.color}`} aria-hidden="true">
-              {meal.icon}
-            </span>
+        {rows.map((meal, index) => (
+          <li key={`${meal.name}-${index}`}>
             <div className="meal-description">
               <strong>{meal.name}</strong>
               <span>
@@ -606,7 +656,39 @@ function Dashboard({
     month: 'long',
     day: 'numeric',
   }).format(now)
-  const isoDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  const isoDate = isoDay(now)
+  const week = Array.from({ length: 7 }, (_, i) => {
+    const day = new Date(now)
+    day.setDate(now.getDate() - 6 + i)
+    return isoDay(day)
+  })
+  const weekStart = week[0]
+  const [summary, setSummary] = useState<DayTotals[]>([])
+  const [todayEntries, setTodayEntries] = useState<LogEntry[]>([])
+
+  useEffect(() => {
+    if (!clerk) return
+    apiRequest<DayTotals[]>(clerk, `/log/summary?from=${weekStart}&to=${isoDate}`).then(setSummary)
+    apiRequest<LogEntry[]>(clerk, `/log?date=${isoDate}`).then(setTodayEntries)
+  }, [clerk, weekStart, isoDate, view])
+
+  const todayRow = summary.find((row) => row.logged_on === isoDate)
+  const eaten: Nutrients = clerk
+    ? {
+        calories: Math.round(todayRow?.calories ?? 0),
+        protein: Math.round(todayRow?.protein ?? 0),
+        carbs: Math.round(todayRow?.carbs ?? 0),
+        fat: Math.round(todayRow?.fat ?? 0),
+      }
+    : { calories: 1640, protein: 98, carbs: 192, fat: 53 }
+  const target: Nutrients = goals ?? { calories: 2200, protein: 130, carbs: 275, fat: 73 }
+  const weekCalories = clerk
+    ? week.map((day) => summary.find((row) => row.logged_on === day)?.calories ?? 0)
+    : [1820, 2040, 1760, 2180, 1960, 2080, 1640]
+  const weekLabels = clerk
+    ? week.map((day) => new Date(`${day}T12:00`).toLocaleDateString('en-US', { weekday: 'short' }))
+    : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+  const percent = (value: number, goal: number) => Math.round((value / goal) * 100)
   const navItems = isAdmin
     ? [
       ...navigation,
@@ -754,14 +836,17 @@ function Dashboard({
                       <span id="calories-title">Daily calories</span>
                     </span>
                     <div className="stat-number">
-                      1,640 <span>/ 2,200 kcal</span>
+                      {eaten.calories.toLocaleString('en-US')}{' '}
+                      <span>/ {target.calories.toLocaleString('en-US')} kcal</span>
                     </div>
                     <p>
-                      <ArrowDown size={14} /> 560 kcal left for today
+                      <ArrowDown size={14} />{' '}
+                      {Math.max(target.calories - eaten.calories, 0).toLocaleString('en-US')} kcal
+                      left for today
                     </p>
                   </div>
-                  <ProgressRing value={(1640 / 2200) * 100}>
-                    75<span>%</span>
+                  <ProgressRing value={Math.min(percent(eaten.calories, target.calories), 100)}>
+                    {percent(eaten.calories, target.calories)}<span>%</span>
                   </ProgressRing>
                 </section>
                 <section
@@ -774,14 +859,14 @@ function Dashboard({
                       <span id="protein-title">Protein</span>
                     </span>
                     <div className="stat-number">
-                      98 <span>/ 130 g</span>
+                      {eaten.protein} <span>/ {target.protein} g</span>
                     </div>
                     <p>
                       <TrendingUp size={14} /> A strong start to your goal
                     </p>
                   </div>
-                  <ProgressRing value={(98 / 130) * 100}>
-                    75<span>%</span>
+                  <ProgressRing value={Math.min(percent(eaten.protein, target.protein), 100)}>
+                    {percent(eaten.protein, target.protein)}<span>%</span>
                   </ProgressRing>
                 </section>
                 <section
@@ -816,9 +901,17 @@ function Dashboard({
                 </section>
               </div>
               <div className="dashboard-grid">
-                <WeeklyChart />
-                <MacroBreakdown />
-                <MealList onViewDiary={() => navigate('diary')} />
+                <WeeklyChart
+                  values={weekCalories}
+                  labels={weekLabels}
+                  goal={target.calories}
+                  sample={!clerk}
+                />
+                <MacroBreakdown eaten={eaten} target={target} />
+                <MealList
+                  onViewDiary={() => navigate('diary')}
+                  entries={clerk ? todayEntries : undefined}
+                />
                 <section
                   className="mindful-card"
                   aria-labelledby="mindful-title"
@@ -844,12 +937,7 @@ function Dashboard({
             </>
           )}
           {view === 'admin' && isAdmin && clerk && <Admin clerk={clerk} />}
-          {view === 'diary' && (
-            <div className="detail-grid">
-              <MealList full />
-              <MacroBreakdown />
-            </div>
-          )}
+          {view === 'diary' && clerk && <FoodDiary clerk={clerk} date={isoDate}/>}
           {view === 'goals' && (
             <div className="detail-grid">
               <section className="panel goals-panel">
@@ -899,7 +987,7 @@ function Dashboard({
                     : 'Demo targets only; these are not personalized recommendations.'}
                 </p>
               </section>
-              <MacroBreakdown />
+              <MacroBreakdown eaten={eaten} target={target} />
             </div>
           )}
           <footer className="dashboard-footer">
@@ -908,7 +996,7 @@ function Dashboard({
             </span>
             <span>
               {account ? 'Food log' : 'Frontend preview'}{' '}
-              <span aria-hidden="true">·</span> Sample data
+              <span aria-hidden="true">·</span> Your data
             </span>
           </footer>
         </main>
