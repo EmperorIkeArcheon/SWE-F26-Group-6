@@ -6,6 +6,11 @@
 }
 .admin-search .field-group {
   flex: 1;
+  margin-bottom: 0;
+}
+.admin-search .button {
+  width: auto;
+  padding: 0 24px;
 }
 .admin-food-list {
   list-style: none;
